@@ -1,0 +1,6 @@
+{
+  "name": "Transcrição & Diarização de Áudio",
+  "description": "Webaplicativo para transcrição e diarização de áudios com sincronização, edição interativa, assistente IA e exportação em PDF e TXT.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
