@@ -31,6 +31,10 @@ export default function App() {
 
   const [transcript, setTranscript] = useState<TranscriptData | null>(null);
 
+  // Undo / Redo History Stack
+  const [transcriptHistory, setTranscriptHistory] = useState<TranscriptData[]>([]);
+  const [historyIndex, setHistoryIndex] = useState<number>(-1);
+
   // Audio Playback State
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
@@ -46,29 +50,77 @@ export default function App() {
   const [isRenameSpeakersOpen, setIsRenameSpeakersOpen] = useState(false);
   const [isFloatingControlsVisible, setIsFloatingControlsVisible] = useState(true);
 
-  // Global Spacebar Keyboard Shortcut for Play/Pause
+  // Helper to commit new transcript state to history
+  const updateTranscriptWithHistory = (newTranscript: TranscriptData) => {
+    setTranscriptHistory((prevHistory) => {
+      const upToCurrent = prevHistory.slice(0, historyIndex + 1);
+      const newStack = [...upToCurrent, newTranscript].slice(-30); // keep up to 30 states
+      setHistoryIndex(newStack.length - 1);
+      return newStack;
+    });
+    setTranscript(newTranscript);
+  };
+
+  // Undo Handler
+  const handleUndo = () => {
+    if (historyIndex > 0) {
+      const newIdx = historyIndex - 1;
+      setHistoryIndex(newIdx);
+      setTranscript(transcriptHistory[newIdx]);
+    }
+  };
+
+  // Redo Handler
+  const handleRedo = () => {
+    if (historyIndex < transcriptHistory.length - 1) {
+      const newIdx = historyIndex + 1;
+      setHistoryIndex(newIdx);
+      setTranscript(transcriptHistory[newIdx]);
+    }
+  };
+
+  // Global Keyboard Shortcuts (Space for Play/Pause, Ctrl+Z / Ctrl+Y for Undo/Redo)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
-      if (
+      const isInputActive =
         target &&
         (target.tagName === "INPUT" ||
           target.tagName === "TEXTAREA" ||
           target.tagName === "SELECT" ||
-          target.isContentEditable)
-      ) {
-        return;
+          target.isContentEditable);
+
+      // Undo: Ctrl+Z or Cmd+Z (when not typing inside an active textarea)
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !e.shiftKey) {
+        if (!isInputActive) {
+          e.preventDefault();
+          handleUndo();
+        }
       }
 
+      // Redo: Ctrl+Y or Ctrl+Shift+Z or Cmd+Shift+Z
+      if (
+        (e.ctrlKey || e.metaKey) &&
+        (e.key.toLowerCase() === "y" || (e.shiftKey && e.key.toLowerCase() === "z"))
+      ) {
+        if (!isInputActive) {
+          e.preventDefault();
+          handleRedo();
+        }
+      }
+
+      // Space: Play / Pause toggle
       if (e.code === "Space") {
-        e.preventDefault();
-        setIsPlaying((prev) => !prev);
+        if (!isInputActive) {
+          e.preventDefault();
+          setIsPlaying((prev) => !prev);
+        }
       }
     };
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, []);
+  }, [historyIndex, transcriptHistory]);
 
   // HTML Audio Element Ref for real files
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -158,92 +210,106 @@ export default function App() {
         audioRef.current.play().catch((e) => console.warn("Audio play prevented:", e));
       }
     } else {
-      // Demo sample mode: use Web Speech Synthesis
-      if (activeSentenceId && activeSentenceId !== lastSpokenSentenceIdRef.current && transcript) {
-        lastSpokenSentenceIdRef.current = activeSentenceId;
+      // Demo Synthetic Speech Audio Player Mode
+      if (transcript && activeSentenceId && activeSentenceId !== lastSpokenSentenceIdRef.current) {
         for (const seg of transcript.segments) {
-          const sent = seg.sentences.find((s) => s.id === activeSentenceId);
-          if (sent) {
-            speakSentence(sent.text, seg.speaker, playbackRate);
+          const matched = seg.sentences.find((s) => s.id === activeSentenceId);
+          if (matched) {
+            speakSentence(matched.text, seg.speaker, playbackRate);
+            lastSpokenSentenceIdRef.current = matched.id;
             break;
           }
         }
       }
     }
-  }, [isPlaying, activeSentenceId, playbackRate, transcript]);
+  }, [isPlaying, currentTime, playbackRate, activeSentenceId, transcript]);
 
-  // Update active sentence highlighting based on currentTime
+  // Audio Playback Time Sync Loop
   useEffect(() => {
-    if (!transcript) return;
-
-    let foundSentenceId: string | null = null;
-    let foundSegment: Segment | null = null;
-
-    for (const seg of transcript.segments) {
-      for (const sent of seg.sentences) {
-        if (currentTime >= sent.startTime && currentTime <= sent.endTime + 0.5) {
-          foundSentenceId = sent.id;
-          foundSegment = seg;
-          break;
-        }
+    if (!isPlaying) {
+      if (playbackTimerRef.current) {
+        clearInterval(playbackTimerRef.current);
+        playbackTimerRef.current = null;
       }
-      if (foundSentenceId) break;
+      return;
     }
 
-    setActiveSentenceId(foundSentenceId);
-    if (foundSegment) {
-      setSelectedSegment(foundSegment);
-    }
-  }, [currentTime, transcript]);
+    playbackTimerRef.current = setInterval(() => {
+      // If real audio file is playing
+      if (audioRef.current && audioRef.current.src && audioRef.current.src !== window.location.href) {
+        const time = audioRef.current.currentTime;
+        setCurrentTime(time);
+        setDuration(audioRef.current.duration || 100);
 
-  // Handle Playback Loop timer (for smooth timer & sentence advancement)
-  useEffect(() => {
-    if (isPlaying) {
-      playbackTimerRef.current = setInterval(() => {
-        setCurrentTime((prevTime) => {
-          // If real audio file is loaded and playing, sync currentTime from audio element
-          if (audioRef.current && audioRef.current.src && audioRef.current.src !== window.location.href && !audioRef.current.paused) {
-            return audioRef.current.currentTime;
+        if (transcript) {
+          let foundSentenceId: string | null = null;
+          for (const seg of transcript.segments) {
+            for (const sent of seg.sentences) {
+              if (time >= sent.startTime && time <= sent.endTime) {
+                foundSentenceId = sent.id;
+                setSelectedSegment(seg);
+                break;
+              }
+            }
+            if (foundSentenceId) break;
           }
-          const nextTime = prevTime + 0.1 * playbackRate;
-          if (nextTime >= duration) {
+          setActiveSentenceId(foundSentenceId);
+        }
+      } else {
+        // Synthetic time increment for demo transcripts
+        setCurrentTime((prev) => {
+          const next = prev + 0.25 * playbackRate;
+          if (next >= duration) {
             setIsPlaying(false);
             return 0;
           }
-          return nextTime;
+
+          if (transcript) {
+            let foundSentenceId: string | null = null;
+            for (const seg of transcript.segments) {
+              for (const sent of seg.sentences) {
+                if (next >= sent.startTime && next <= sent.endTime) {
+                  foundSentenceId = sent.id;
+                  setSelectedSegment(seg);
+                  break;
+                }
+              }
+              if (foundSentenceId) break;
+            }
+            setActiveSentenceId(foundSentenceId);
+          }
+
+          return next;
         });
-      }, 100);
-    } else {
-      if (playbackTimerRef.current) {
-        clearInterval(playbackTimerRef.current);
       }
-    }
+    }, 250);
 
     return () => {
       if (playbackTimerRef.current) {
         clearInterval(playbackTimerRef.current);
       }
     };
-  }, [isPlaying, playbackRate, duration]);
+  }, [isPlaying, duration, playbackRate, transcript]);
 
-  // Handle User Single Click on Sentence (Start Audio & Roll-up from this sentence)
+  // Handle User Clicking a Sentence to Jump Playback
   const handleSentenceClick = (sentence: Sentence, segment: Segment) => {
-    setCurrentTime(sentence.startTime);
     setSelectedSegment(segment);
     setActiveSentenceId(sentence.id);
-    lastSpokenSentenceIdRef.current = null;
-    setIsPlaying(true);
+    setCurrentTime(sentence.startTime);
 
-    if (audioRef.current && audioRef.current.src && audioRef.current.src !== window.location.href) {
+    if (audioRef.current && audioRef.current.src) {
       audioRef.current.currentTime = sentence.startTime;
-      audioRef.current.play().catch((e) => console.warn("Audio play error:", e));
+      if (audioRef.current.paused) {
+        setIsPlaying(true);
+        audioRef.current.play().catch(() => {});
+      }
     } else {
       speakSentence(sentence.text, segment.speaker, playbackRate);
       lastSpokenSentenceIdRef.current = sentence.id;
     }
   };
 
-  // Handle Seek from Floating Window
+  // Handle Seek from Floating Window or Editor
   const handleSeek = (time: number) => {
     setCurrentTime(time);
     if (audioRef.current) {
@@ -257,14 +323,12 @@ export default function App() {
 
   // Handle User Double Click on Sentence (Open Editor Mode)
   const handleSentenceDoubleClick = (sentence: Sentence, segment: Segment) => {
-    setIsPlaying(false);
     setEditingSegment(segment);
     setIsEditorOpen(true);
   };
 
   // Handle Opening Editor for Segment
   const handleOpenEditorForSegment = (segment: Segment) => {
-    setIsPlaying(false);
     setEditingSegment(segment);
     setIsEditorOpen(true);
   };
@@ -275,11 +339,9 @@ export default function App() {
     setAppState("processing");
     setCurrentProgress(5);
 
-    // Create local object URL for audio playback if audio file
     const objectUrl = URL.createObjectURL(file);
     audioRef.current = new Audio(objectUrl);
 
-    // Animated progress simulation while calling backend
     let currentStep = 1;
     const stepInterval = setInterval(() => {
       if (currentStep <= 5) {
@@ -297,12 +359,11 @@ export default function App() {
       }
     }, 800);
 
-    try {
-      // Read file as Base64
-      const reader = new FileReader();
-      reader.readAsDataURL(file);
+    const reader = new FileReader();
+    reader.readAsDataURL(file);
 
-      reader.onload = async () => {
+    reader.onload = async () => {
+      try {
         const base64Data = reader.result as string;
 
         const response = await fetch("/api/transcribe", {
@@ -325,7 +386,6 @@ export default function App() {
           throw new Error(data.error || "Erro ao realizar transcrição.");
         }
 
-        // Set completed state
         setProcessingSteps((prev) => prev.map((s) => ({ ...s, status: "completed" })));
         setCurrentProgress(100);
 
@@ -337,16 +397,24 @@ export default function App() {
 
         setTimeout(() => {
           setTranscript(resultTranscript);
+          setTranscriptHistory([resultTranscript]);
+          setHistoryIndex(0);
           setDuration(resultTranscript.durationSeconds || 120);
           setCurrentTime(0);
           setAppState("transcript");
         }, 500);
-      };
-    } catch (error: any) {
+      } catch (error: any) {
+        clearInterval(stepInterval);
+        alert(`Falha no processamento: ${error.message || "Tente novamente com outro arquivo."}`);
+        setAppState("config");
+      }
+    };
+
+    reader.onerror = () => {
       clearInterval(stepInterval);
-      alert(`Falha no processamento: ${error.message || "Tente novamente com outro arquivo."}`);
+      alert("Não foi possível ler o arquivo de áudio selecionado. Tente novamente.");
       setAppState("config");
-    }
+    };
   };
 
   // Handle Load Demo Samples
@@ -371,6 +439,8 @@ export default function App() {
         clearInterval(interval);
         const sampleData = sampleType === "multi" ? SAMPLE_MULTI_SPEAKER : SAMPLE_SINGLE_SPEAKER;
         setTranscript(sampleData);
+        setTranscriptHistory([sampleData]);
+        setHistoryIndex(0);
         setDuration(sampleData.durationSeconds);
         setCurrentTime(0);
         setAppState("transcript");
@@ -386,13 +456,14 @@ export default function App() {
     if (targetIndex === -1) return;
 
     const newSegmentsList = [...transcript.segments];
-    // Replace target segment with the newly split/updated array of segments
     newSegmentsList.splice(targetIndex, 1, ...updatedSegments);
 
-    setTranscript({
+    const updatedTranscript: TranscriptData = {
       ...transcript,
       segments: newSegmentsList,
-    });
+    };
+
+    updateTranscriptWithHistory(updatedTranscript);
   };
 
   // Global Speaker Rename Handler
@@ -407,10 +478,12 @@ export default function App() {
       };
     });
 
-    setTranscript({
+    const updatedTranscript: TranscriptData = {
       ...transcript,
       segments: updatedSegments,
-    });
+    };
+
+    updateTranscriptWithHistory(updatedTranscript);
   };
 
   // Reorder speech blocks via Drag and Drop
@@ -419,10 +492,13 @@ export default function App() {
     const newSegments = [...transcript.segments];
     const [moved] = newSegments.splice(fromIndex, 1);
     newSegments.splice(toIndex, 0, moved);
-    setTranscript({
+
+    const updatedTranscript: TranscriptData = {
       ...transcript,
       segments: newSegments,
-    });
+    };
+
+    updateTranscriptWithHistory(updatedTranscript);
   };
 
   // Toggle Timestamps Globally
@@ -437,6 +513,8 @@ export default function App() {
       audioRef.current.pause();
     }
     setTranscript(null);
+    setTranscriptHistory([]);
+    setHistoryIndex(-1);
     setAppState("config");
   };
 
@@ -447,7 +525,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#0F172A] text-slate-100 font-sans selection:bg-indigo-600 selection:text-white flex flex-col">
-      {/* Navbar Header */}
+      {/* Navbar Header with Undo / Redo */}
       <Header
         transcript={transcript}
         showTimestamps={options.includeTimestamps}
@@ -456,6 +534,10 @@ export default function App() {
         onReset={handleReset}
         onOpenAiAssistant={() => setIsAiAssistantOpen(true)}
         onOpenRenameSpeakers={() => setIsRenameSpeakersOpen(true)}
+        canUndo={historyIndex > 0}
+        canRedo={historyIndex < transcriptHistory.length - 1}
+        onUndo={handleUndo}
+        onRedo={handleRedo}
       />
 
       {/* Main Content Area */}
@@ -493,7 +575,7 @@ export default function App() {
         )}
       </main>
 
-      {/* Floating Control Window */}
+      {/* Floating Control Window (z-[60] stays interactable) */}
       {appState === "transcript" && transcript && isFloatingControlsVisible && (
         <FloatingControlWindow
           isPlaying={isPlaying}
@@ -520,7 +602,7 @@ export default function App() {
       {appState === "transcript" && transcript && !isFloatingControlsVisible && (
         <button
           onClick={() => setIsFloatingControlsVisible(true)}
-          className="fixed bottom-6 right-6 z-40 bg-indigo-600 hover:bg-indigo-500 text-white font-bold px-4 py-2.5 rounded-full shadow-2xl flex items-center gap-2 border border-indigo-400 transition-all hover:scale-105"
+          className="fixed bottom-6 right-6 z-[60] bg-indigo-600 hover:bg-indigo-500 text-white font-bold px-4 py-2.5 rounded-full shadow-2xl flex items-center gap-2 border border-indigo-400 transition-all hover:scale-105"
           title="Abrir Painel Flutuante de Áudio [Pressione Espaço para Play/Pause]"
           id="show-floating-controls-btn"
         >
@@ -538,6 +620,19 @@ export default function App() {
           onClose={() => setIsEditorOpen(false)}
           onSaveSplit={handleSaveSplitSegments}
           availableSpeakers={availableSpeakers}
+          isPlaying={isPlaying}
+          onTogglePlay={() => setIsPlaying(!isPlaying)}
+          currentTime={currentTime}
+          duration={duration}
+          onSeek={handleSeek}
+          playbackRate={playbackRate}
+          onChangeSpeed={(speed) => setPlaybackRate(speed)}
+          onPlaySegment={(startTime, endTime) => {
+            handleSeek(startTime);
+            if (!isPlaying) {
+              setIsPlaying(true);
+            }
+          }}
         />
       )}
 

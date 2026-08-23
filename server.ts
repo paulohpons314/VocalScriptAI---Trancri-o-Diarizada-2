@@ -2,11 +2,30 @@ import express from "express";
 import path from "path";
 import fs from "fs";
 import * as archiverModule from "archiver";
-const archiver = (archiverModule as any).default || archiverModule;
 import { GoogleGenAI, Type } from "@google/genai";
 import dotenv from "dotenv";
 
 dotenv.config();
+
+function createZipArchive(options: any = { zlib: { level: 9 } }) {
+  const mod: any = archiverModule;
+  if (typeof mod === "function") {
+    return mod("zip", options);
+  }
+  if (typeof mod.default === "function") {
+    return mod.default("zip", options);
+  }
+  if (typeof mod.create === "function") {
+    return mod.create("zip", options);
+  }
+  if (mod.default && typeof mod.default.create === "function") {
+    return mod.default.create("zip", options);
+  }
+  if (typeof mod.archiver === "function") {
+    return mod.archiver("zip", options);
+  }
+  throw new Error("Módulo archiver não pôde ser inicializado.");
+}
 
 const appDir = typeof __dirname !== "undefined" ? __dirname : process.cwd();
 
@@ -33,6 +52,75 @@ function getGeminiAI() {
   });
 }
 
+// Helper to sleep for backoff
+const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// Candidate models for automatic retry & fallback (fastest, high capacity models)
+const CANDIDATE_MODELS = [
+  "gemini-3.7-flash",
+  "gemini-3.1-flash-lite",
+  "gemini-flash-latest",
+];
+
+/**
+ * Robust Gemini generateContent wrapper with automatic retry and model fallback
+ * to handle temporary 503 "High Demand" or 429 spikes smoothly.
+ */
+async function callGeminiWithRetry(
+  params: {
+    contents: any;
+    config?: any;
+    preferredModel?: string;
+  }
+) {
+  const ai = getGeminiAI();
+  const preferred = params.preferredModel || "gemini-3.7-flash";
+  const modelsToTry = [preferred, ...CANDIDATE_MODELS.filter((m) => m !== preferred)];
+
+  let lastError: any = null;
+
+  for (const model of modelsToTry) {
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      try {
+        const response = await ai.models.generateContent({
+          model,
+          contents: params.contents,
+          config: params.config,
+        });
+
+        if (response && response.text) {
+          return { text: response.text, modelUsed: model };
+        }
+      } catch (err: any) {
+        lastError = err;
+        const errMsg = err?.message || String(err);
+        const isUnavailable =
+          errMsg.includes("503") ||
+          errMsg.includes("UNAVAILABLE") ||
+          errMsg.includes("high demand") ||
+          errMsg.includes("429") ||
+          errMsg.includes("RESOURCE_EXHAUSTED");
+
+        if (isUnavailable && attempt < 3) {
+          const waitTime = attempt * 1000;
+          await delay(waitTime);
+          continue;
+        }
+
+        // If error is 503 or 429, quickly fallback to the next candidate model
+        if (isUnavailable) {
+          break;
+        }
+
+        // If non-transient error, throw immediately
+        throw err;
+      }
+    }
+  }
+
+  throw lastError || new Error("Falha ao comunicar com os modelos da IA Gemini.");
+}
+
 // Health Check API
 app.get("/api/health", (req, res) => {
   res.json({ status: "ok", timestamp: new Date().toISOString() });
@@ -50,14 +138,12 @@ app.post("/api/transcribe", async (req, res) => {
     // Clean base64 string if data URI prefix exists
     const base64Clean = audioData.includes(",") ? audioData.split(",")[1] : audioData;
 
-    const ai = getGeminiAI();
-
     const isSingleSpeaker = speakerMode === "single";
 
     const promptText = `Você é um especialista mundial em transcrição e diarização de áudio em português.
 Sua tarefa é analisar rigorosamente o arquivo de áudio anexado e produzir uma transcrição profissional completa com diarização precisa dos palestrantes.
 
-DIRETRIZES RÍGOROSAS:
+DIRETRIZES RIGOROSAS:
 1. Modo de Palestrante: ${isSingleSpeaker ? "UM PALESTRANTE. Mantenha 'Palestrante 1' ou 'Palestrante' como único identificador." : "MAIS DE UM PALESTRANTE. Realize a DIARIZAÇÃO rigorosa, separando cada palestrante como 'Palestrante 1', 'Palestrante 2', 'Palestrante 3', etc. sempre que houver troca de voz ou interlocutor."}
 2. Marcas Temporais (Timestamps):
    - Formato "MM:SS" (ex: "00:00", "00:10", "01:25").
@@ -76,8 +162,8 @@ Retorne EXATAMENTE no formato JSON estruturado conforme o esquema solicitado.`;
       },
     };
 
-    const response = await ai.models.generateContent({
-      model: "gemini-3.6-flash",
+    const result = await callGeminiWithRetry({
+      preferredModel: "gemini-3.7-flash",
       contents: {
         parts: [audioPart, { text: promptText }],
       },
@@ -137,17 +223,23 @@ Retorne EXATAMENTE no formato JSON estruturado conforme o esquema solicitado.`;
       },
     });
 
-    const responseText = response.text;
-    if (!responseText) {
-      throw new Error("A IA não retornou texto na resposta de transcrição.");
+    let rawText = result.text.trim();
+    if (rawText.startsWith("```json")) {
+      rawText = rawText.replace(/^```json\s*/, "").replace(/\s*```$/, "");
+    } else if (rawText.startsWith("```")) {
+      rawText = rawText.replace(/^```\s*/, "").replace(/\s*```$/, "");
     }
 
-    const parsedData = JSON.parse(responseText);
-    return res.json({ success: true, transcription: parsedData });
+    const parsedData = JSON.parse(rawText);
+    return res.json({ success: true, transcription: parsedData, modelUsed: result.modelUsed });
   } catch (error: any) {
     console.error("Erro na rota de transcrição:", error);
+    let userFriendlyMsg = error.message || "Erro interno ao processar a transcrição com a IA Gemini.";
+    if (userFriendlyMsg.includes("503") || userFriendlyMsg.includes("UNAVAILABLE") || userFriendlyMsg.includes("high demand")) {
+      userFriendlyMsg = "O serviço de IA está com alta demanda temporária no momento. Por favor, tente enviar o arquivo novamente em alguns instantes.";
+    }
     return res.status(500).json({
-      error: error.message || "Erro interno ao processar a transcrição com a IA Gemini.",
+      error: userFriendlyMsg,
     });
   }
 });
@@ -160,8 +252,6 @@ app.post("/api/ai-assistant", async (req, res) => {
     if (!transcript) {
       return res.status(400).json({ error: "O contexto da transcrição é obrigatório." });
     }
-
-    const ai = getGeminiAI();
 
     let systemPrompt = `Você é um assistente de IA especialista em análise documental e transcrições de áudio.
 Abaixo está a transcrição completa do áudio, com identificação de palestrantes e marcas de tempo.
@@ -191,16 +281,20 @@ ${JSON.stringify(transcript, null, 2)}
         break;
     }
 
-    const response = await ai.models.generateContent({
-      model: "gemini-3.6-flash",
+    const result = await callGeminiWithRetry({
+      preferredModel: "gemini-3.7-flash",
       contents: `${systemPrompt}\n\nSOLICITAÇÃO DO USUÁRIO:\n${userInstruction}`,
     });
 
-    return res.json({ success: true, response: response.text });
+    return res.json({ success: true, response: result.text, modelUsed: result.modelUsed });
   } catch (error: any) {
     console.error("Erro no assistente de IA:", error);
+    let userFriendlyMsg = error.message || "Erro ao consultar a IA.";
+    if (userFriendlyMsg.includes("503") || userFriendlyMsg.includes("UNAVAILABLE") || userFriendlyMsg.includes("high demand")) {
+      userFriendlyMsg = "O serviço de IA está com alta demanda temporária. Por favor, aguarde alguns instantes e tente novamente.";
+    }
     return res.status(500).json({
-      error: error.message || "Erro ao consultar a IA.",
+      error: userFriendlyMsg,
     });
   }
 });
@@ -208,7 +302,7 @@ ${JSON.stringify(transcript, null, 2)}
 // Download Project Code as .ZIP Endpoint
 app.get("/api/download-zip", (req, res) => {
   try {
-    const archive = archiver("zip", { zlib: { level: 9 } });
+    const archive = createZipArchive({ zlib: { level: 9 } });
 
     res.setHeader("Content-Type", "application/zip");
     res.setHeader(

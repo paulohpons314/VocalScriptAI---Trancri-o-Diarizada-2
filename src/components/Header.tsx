@@ -1,5 +1,18 @@
 import React from "react";
-import { FileAudio, FileText, Download, RotateCcw, Users, Clock, Sparkles, SlidersHorizontal, Play, FolderArchive } from "lucide-react";
+import {
+  FileAudio,
+  FileText,
+  Download,
+  RotateCcw,
+  Users,
+  Clock,
+  Sparkles,
+  SlidersHorizontal,
+  Play,
+  FolderArchive,
+  Undo2,
+  Redo2,
+} from "lucide-react";
 import { TranscriptData } from "../types";
 import { exportToPDF, exportToTXT } from "../utils/exportUtils";
 
@@ -11,6 +24,10 @@ interface HeaderProps {
   onReset: () => void;
   onOpenAiAssistant: () => void;
   onOpenRenameSpeakers: () => void;
+  canUndo?: boolean;
+  canRedo?: boolean;
+  onUndo?: () => void;
+  onRedo?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -21,9 +38,13 @@ export const Header: React.FC<HeaderProps> = ({
   onReset,
   onOpenAiAssistant,
   onOpenRenameSpeakers,
+  canUndo = false,
+  canRedo = false,
+  onUndo,
+  onRedo,
 }) => {
   return (
-    <header className="sticky top-0 z-30 bg-[#1E293B] backdrop-blur border-b border-slate-800 text-slate-100 px-6 py-3.5 shadow-md">
+    <header className="sticky top-0 z-30 bg-[#1E293B] backdrop-blur border-b border-slate-800 text-slate-100 px-4 sm:px-6 py-3.5 shadow-md">
       <div className="max-w-7xl mx-auto flex flex-col md:flex-row md:items-center md:justify-between gap-3">
         {/* Brand logo & title */}
         <div className="flex items-center gap-3">
@@ -61,6 +82,44 @@ export const Header: React.FC<HeaderProps> = ({
 
           {transcript && (
             <>
+              {/* History Undo / Redo (Retornar após modificações) */}
+              <div className="flex items-center bg-slate-900/80 rounded-md border border-slate-700/80 p-0.5">
+                <button
+                  type="button"
+                  onClick={onUndo}
+                  disabled={!canUndo}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded transition ${
+                    canUndo
+                      ? "text-amber-400 hover:bg-slate-800 hover:text-amber-300"
+                      : "text-slate-600 cursor-not-allowed"
+                  }`}
+                  id="header-undo-btn"
+                  title="Desfazer última alteração / Retornar [Ctrl+Z]"
+                >
+                  <Undo2 className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Desfazer</span>
+                </button>
+
+                <div className="w-px h-4 bg-slate-800 mx-0.5"></div>
+
+                <button
+                  type="button"
+                  onClick={onRedo}
+                  disabled={!canRedo}
+                  className={`inline-flex items-center gap-1 px-2 py-1 text-xs font-semibold rounded transition ${
+                    canRedo
+                      ? "text-indigo-400 hover:bg-slate-800 hover:text-indigo-300"
+                      : "text-slate-600 cursor-not-allowed"
+                  }`}
+                  id="header-redo-btn"
+                  title="Refazer alteração [Ctrl+Y ou Ctrl+Shift+Z]"
+                >
+                  <Redo2 className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Refazer</span>
+                </button>
+              </div>
+
+              {/* Toggle Audio Controls Window */}
               <button
                 onClick={onToggleFloatingControls}
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-md transition-all shadow-sm ${
@@ -128,4 +187,3 @@ export const Header: React.FC<HeaderProps> = ({
     </header>
   );
 };
-

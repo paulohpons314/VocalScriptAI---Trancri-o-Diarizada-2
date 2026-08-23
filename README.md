@@ -1,6 +1,6 @@
 # Transcrição & Diarização de Áudio 🎙️✨
 
-Um aplicativo web moderno e interativo para transcrição e diarização de áudio (separação e identificação de palestrantes). Ele permite carregar arquivos reais de áudio ou utilizar exemplos demonstrativos, oferecendo sincronização em tempo real entre o áudio e o texto, edição rápida, assistente de Inteligência Artificial para resumos e análises, e exportação em múltiplos formatos.
+Um aplicativo web moderno e interativo para transcrição e diarização de áudio (separação e identificação de palestrantes). Permite carregar arquivos reais de áudio ou utilizar exemplos demonstrativos, oferecendo sincronização em tempo real entre áudio e texto, edição com ditado por voz (microfone) e síntese de voz (TTS), histórico com desfazer/refazer, assistente de Inteligência Artificial para resumos e análises, e exportação em múltiplos formatos.
 
 ---
 
@@ -19,25 +19,35 @@ Um aplicativo web moderno e interativo para transcrição e diarização de áud
   - **Sintetizador Web Speech**: Narração com tom e velocidade diferenciados para cada palestrante nos exemplos demonstrativos.
   - **Destaque Dinâmico (Roll-up)**: Acompanhamento em tempo real da frase sendo falada durante a reprodução.
 
+- **✏️ Modo Editor de Transcrição Avançado**:
+  - **Controles de Áudio Integrados no Editor**: Escute o áudio geral ou o trecho específico diretamente dentro do editor enquanto corrige o texto.
+  - **🎙️ Ditado por Voz (Microfone / STT)**: Fale no microfone para que o texto seja transcrito e inserido diretamente no campo de edição.
+  - **🔊 Leitura com Síntese de Voz (TTS)**: Ouça a leitura do texto editado com a voz sintetizada correspondente ao palestrante.
+  - **Restaurar Bloco**: Reverte as alterações do trecho para o texto original antes de salvar.
+
+- **↩️ Histórico e Botão de Retornar (Desfazer / Refazer)**:
+  - Botões dedicados de **Desfazer** e **Refazer** no cabeçalho para reverter modificações mal executadas.
+  - Suporte a atalhos de teclado: **`Ctrl+Z`** (Desfazer) e **`Ctrl+Y`** ou **`Ctrl+Shift+Z`** (Refazer).
+
 - **↕️ Arraste-e-Solte (Drag & Drop)**:
   - Reordenação rápida de blocos de fala arrastando a caixa pelo ícone lateral.
 
-- **🎛️ Painel Flutuante de Controles**:
-  - Ajuste de velocidade de reprodução (`0.75x`, `1.0x`, `1.25x`, `1.5x`, `2.0x`).
+- **🎛️ Painel Flutuante de Controles Sempre Visível**:
+  - Permanece acessível e utilizável mesmo durante o uso de modais e ferramentas de edição.
+  - Ajuste de velocidade de reprodução (`0.5x`, `0.75x`, `1.0x`, `1.25x`, `1.5x`, `2.0x`).
   - Botão de atalho para ocultar ou exibir o painel de controles.
-  - Atalhos rápidos para inserir novas falas ou abrir o assistente de IA.
 
-- **⌨️ Atalho Global de Teclado**:
-  - Pressione a tecla **`Espaço`** a qualquer momento para dar **Play** ou **Pause** na reprodução do áudio.
-
-- **✏️ Modo Editor de Transcrição**:
-  - Clique duplo em uma frase ou selecione **Editar** para ajustar o texto e atribuir falantes com facilidade.
+- **⌨️ Atalhos de Teclado**:
+  - **`Espaço`**: Play / Pause do áudio.
+  - **`Ctrl + Z`**: Desfazer última alteração da transcrição.
+  - **`Ctrl + Y`** / **`Ctrl + Shift + Z`**: Refazer alteração da transcrição.
 
 - **🤖 Assistente com IA (Gemini)**:
   - Gere resumos, extraia pontos principais, liste tarefas de ação ou tire dúvidas sobre a transcrição.
 
-- **📄 Exportação Flexível**:
-  - Exportação da transcrição formatada em **PDF** ou **TXT**, com ou sem marcações de tempo (*timestamps*).
+- **📄 Exportação Flexível & Download do Projeto**:
+  - Exportação da transcrição formatada em **PDF** ou **TXT**.
+  - Botão **`Baixar Projeto (.ZIP)`** para baixar todo o código-fonte em um único clique.
 
 ---
 
@@ -47,9 +57,11 @@ Um aplicativo web moderno e interativo para transcrição e diarização de áud
 - **Estilização**: [Tailwind CSS v4](https://tailwindcss.com/)
 - **Animações**: [Motion](https://motion.dev/)
 - **Ícones**: [Lucide React](https://lucide.dev/)
+- **APIs de Voz**: Web Speech Recognition API (STT) e Web Speech Synthesis API (TTS)
 - **Backend**: Node.js com [Express](https://expressjs.com/)
 - **Inteligência Artificial**: SDK [@google/genai](https://www.npmjs.com/package/@google/genai)
 - **Exportação de PDF**: [jsPDF](https://github.com/parallax/jsPDF)
+- **Compactação ZIP**: [archiver](https://www.npmjs.com/package/archiver)
 - **Build & Server**: [Vite](https://vitejs.dev/) + [esbuild](https://esbuild.github.io/)
 
 ---
@@ -61,10 +73,9 @@ Um aplicativo web moderno e interativo para transcrição e diarização de áud
 - **npm** ou **bun**
 
 ### Passos
-1. **Clone o repositório**:
+1. **Clone o repositório ou extraia o `.zip`**:
    ```bash
-   git clone <URL_DO_REPOSITORIO>
-   cd <NOME_DO_DIRETORIO>
+   cd projeto-transcricao-audio
    ```
 
 2. **Instale as dependências**:
@@ -86,24 +97,19 @@ Um aplicativo web moderno e interativo para transcrição e diarização de áud
 
 ---
 
-## 📜 Scripts Disponíveis
-
-- `npm run dev`: Inicia o servidor de desenvolvimento Express + Vite.
-- `npm run build`: Compila o cliente Vite e empacota o servidor Express para produção.
-- `npm run start`: Inicia a aplicação em modo de produção (`dist/server.cjs`).
-- `npm run lint`: Executa a verificação de tipos com o TypeScript (`tsc --noEmit`).
-
----
-
 ## 💡 Dicas de Uso & Atalhos
 
 | Ação | Como Executar |
 | :--- | :--- |
 | **Play / Pause** | Pressione a tecla `Espaço` no teclado |
+| **Desfazer Alteração** | Clique em `Desfazer` no cabeçalho ou pressione `Ctrl+Z` |
+| **Refazer Alteração** | Clique em `Refazer` no cabeçalho ou pressione `Ctrl+Y` / `Ctrl+Shift+Z` |
+| **Falar texto (Ditado por voz)** | Abra o Editor e clique em `Falar Texto (Microfone)` |
+| **Ouvir texto (TTS)** | Abra o Editor e clique em `Ouvir Texto (TTS)` |
+| **Ouvir áudio no editor** | Use a barra superior do editor para tocar o trecho específico ou áudio geral |
 | **Tocar a partir de uma frase** | Clique 1x no texto da frase desejada |
 | **Editar frase / palestrante** | Clique 2x na frase ou clique no botão `Editar` |
 | **Reordenar caixas de fala** | Arraste a caixa usando o ícone `⋮⋮` à esquerda |
-| **Ocultar / Mostrar painel** | Clique no botão `Painel de Controles` no cabeçalho ou no `X` do painel |
 
 ---
 

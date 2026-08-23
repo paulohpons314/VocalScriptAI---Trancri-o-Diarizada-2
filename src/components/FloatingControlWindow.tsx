@@ -41,7 +41,7 @@ export const FloatingControlWindow: React.FC<FloatingControlWindowProps> = ({
       drag
       dragMomentum={false}
       initial={{ x: 0, y: 0 }}
-      className="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 bg-slate-800/95 border border-slate-600 shadow-2xl rounded-2xl backdrop-blur-xl p-3 max-w-2xl w-[92vw] sm:w-[680px] text-slate-100 select-none cursor-grab active:cursor-grabbing border-t-2 border-t-indigo-500"
+      className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[60] bg-slate-800/95 border border-slate-600 shadow-2xl rounded-2xl backdrop-blur-xl p-3 max-w-2xl w-[92vw] sm:w-[680px] text-slate-100 select-none cursor-grab active:cursor-grabbing border-t-2 border-t-indigo-500"
       id="floating-popup-window"
     >
       {/* Mini Handle & Header Bar */}
